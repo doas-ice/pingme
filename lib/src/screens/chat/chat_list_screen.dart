@@ -63,16 +63,79 @@ class ChatListScreen extends StatelessWidget {
                   itemBuilder: (_, i) {
                     final d = sorted[i].data();
                     final peerUid = (d['participantIds'] as List).firstWhere((id) => id != user.uid) as String;
-                    final peerName = (d['peerNames'] as Map?)?[peerUid] as String? ?? 'Chat';
-                    final subtitle = d['lastMessage'] as String? ?? '';
-                    return ListTile(
-                      title: Text(peerName),
-                      subtitle: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
-                      onTap: () {
-                        Navigator.pushNamed(
-                          context,
-                          ChatScreen.routeName,
-                          arguments: ChatScreenArgs(peerUid: peerUid, peerName: peerName),
+                    final lastMsg = d['lastMessage'] as String? ?? '';
+                    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+                      stream: FirebaseFirestore.instance.collection('users').doc(peerUid).snapshots(),
+                      builder: (context, userSnap) {
+                        final ud = userSnap.data?.data() ?? const {};
+                        final name = (ud['username'] as String?)?.isNotEmpty == true
+                            ? ud['username'] as String
+                            : ((ud['displayName'] as String?) ?? 'Chat');
+                        final status = ud['status'] as String? ?? '';
+                        final photoURL = ud['photoURL'] as String?;
+                        final isOnline = ud['isOnline'] as bool? ?? false;
+                        final lastSeen = (ud['lastSeen'] as Timestamp?)?.toDate();
+                        
+                        String getStatusText() {
+                          if (isOnline) return 'Online';
+                          if (lastSeen != null) {
+                            final now = DateTime.now();
+                            final diff = now.difference(lastSeen);
+                            if (diff.inMinutes < 1) return 'Just now';
+                            if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
+                            if (diff.inHours < 24) return '${diff.inHours}h ago';
+                            if (diff.inDays < 7) return '${diff.inDays}d ago';
+                            return '${diff.inDays}d ago';
+                          }
+                          return 'Offline';
+                        }
+
+                        return ListTile(
+                          leading: Stack(
+                            children: [
+                              CircleAvatar(
+                                foregroundImage: (photoURL != null && photoURL.isNotEmpty) ? NetworkImage(photoURL) : null,
+                                child: const Icon(Icons.person),
+                              ),
+                              if (isOnline)
+                                Positioned(
+                                  right: 0,
+                                  bottom: 0,
+                                  child: Container(
+                                    width: 12,
+                                    height: 12,
+                                    decoration: BoxDecoration(
+                                      color: Colors.green,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(color: Colors.white, width: 2),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          title: Text(name),
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (status.isNotEmpty) Text(status, maxLines: 1, overflow: TextOverflow.ellipsis),
+                              Text(lastMsg, maxLines: 1, overflow: TextOverflow.ellipsis),
+                              Text(
+                                getStatusText(),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: isOnline ? Colors.green : Colors.grey,
+                                ),
+                              ),
+                            ],
+                          ),
+                          onTap: () {
+                            Navigator.pushNamed(
+                              context,
+                              ChatScreen.routeName,
+                              arguments: ChatScreenArgs(peerUid: peerUid, peerName: name),
+                            );
+                          },
                         );
                       },
                     );

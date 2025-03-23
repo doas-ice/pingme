@@ -17,6 +17,7 @@ class AuthService extends ChangeNotifier {
     final credential = await _auth.signInWithEmailAndPassword(email: email, password: password);
     if (credential.user != null) {
       await _ensureUserDoc(credential.user!);
+      await _setOnlineStatus(true);
     }
     notifyListeners();
     return credential;
@@ -29,12 +30,9 @@ class AuthService extends ChangeNotifier {
     try {
       await credential.user!.sendEmailVerification();
     } catch (_) {}
+    await _setOnlineStatus(true);
     notifyListeners();
     return credential;
-  }
-
-  Future<void> sendPasswordResetEmail(String email) async {
-    await _auth.sendPasswordResetEmail(email: email);
   }
 
   // Phone auth
@@ -47,6 +45,7 @@ class AuthService extends ChangeNotifier {
         try {
           final cred = await _auth.signInWithCredential(credential);
           await _ensureUserDoc(cred.user!);
+          await _setOnlineStatus(true);
           notifyListeners();
         } catch (_) {
           // Ignore; manual code entry will handle failures
@@ -69,11 +68,17 @@ class AuthService extends ChangeNotifier {
     final credential = PhoneAuthProvider.credential(verificationId: verificationId, smsCode: smsCode);
     final userCred = await _auth.signInWithCredential(credential);
     await _ensureUserDoc(userCred.user!);
+    await _setOnlineStatus(true);
     notifyListeners();
     return userCred;
   }
 
+  Future<void> sendPasswordResetEmail(String email) async {
+    await _auth.sendPasswordResetEmail(email: email);
+  }
+
   Future<void> signOut() async {
+    await _setOnlineStatus(false);
     await _auth.signOut();
     notifyListeners();
   }
@@ -90,8 +95,20 @@ class AuthService extends ChangeNotifier {
         'username': null,
         'displayName': user.displayName,
         'photoURL': user.photoURL,
+        'isOnline': true,
+        'lastSeen': FieldValue.serverTimestamp(),
       });
     }
+  }
+
+  Future<void> _setOnlineStatus(bool isOnline) async {
+    final user = _auth.currentUser;
+    if (user == null) return;
+    
+    await _db.collection('users').doc(user.uid).update({
+      'isOnline': isOnline,
+      'lastSeen': FieldValue.serverTimestamp(),
+    });
   }
 
   Future<bool> isUsernameSet() async {

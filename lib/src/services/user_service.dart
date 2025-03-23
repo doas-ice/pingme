@@ -3,13 +3,16 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 
 class AppUser {
-  AppUser({required this.uid, required this.username, this.email, this.phoneNumber, this.displayName, this.photoURL});
+  AppUser({required this.uid, required this.username, this.email, this.phoneNumber, this.displayName, this.photoURL, this.isOnline, this.lastSeen, this.status});
   final String uid;
   final String? username;
   final String? email;
   final String? phoneNumber;
   final String? displayName;
   final String? photoURL;
+  final bool? isOnline;
+  final DateTime? lastSeen;
+  final String? status;
 
   factory AppUser.fromMap(Map<String, dynamic> data) {
     return AppUser(
@@ -19,6 +22,9 @@ class AppUser {
       phoneNumber: data['phoneNumber'] as String?,
       displayName: data['displayName'] as String?,
       photoURL: data['photoURL'] as String?,
+      isOnline: data['isOnline'] as bool?,
+      lastSeen: (data['lastSeen'] as Timestamp?)?.toDate(),
+      status: data['status'] as String?,
     );
   }
 }
@@ -70,6 +76,41 @@ class UserService {
     if (user == null) throw Exception('Not signed in');
     await user.updatePhoneNumber(credential);
     await _db.collection('users').doc(user.uid).update({'phoneNumber': user.phoneNumber});
+  }
+
+  // Online presence
+  Future<void> setOnlineStatus({required String uid, required bool isOnline}) async {
+    await _db.collection('users').doc(uid).update({
+      'isOnline': isOnline,
+      'lastSeen': FieldValue.serverTimestamp(),
+    });
+  }
+
+  // Message reactions
+  Future<void> addReaction({required String chatId, required String messageId, required String uid, required String emoji}) async {
+    await _db.collection('chats').doc(chatId).collection('messages').doc(messageId).collection('reactions').doc(uid).set({
+      'emoji': emoji,
+      'timestamp': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> removeReaction({required String chatId, required String messageId, required String uid}) async {
+    await _db.collection('chats').doc(chatId).collection('messages').doc(messageId).collection('reactions').doc(uid).delete();
+  }
+
+  // Message replies
+  Future<void> sendReply({required String chatId, required String replyToId, required String text, required String senderUid}) async {
+    final messageRef = _db.collection('chats').doc(chatId).collection('messages').doc();
+    await messageRef.set({
+      'text': text,
+      'senderUid': senderUid,
+      'sentAt': FieldValue.serverTimestamp(),
+      'replyTo': {
+        'messageId': replyToId,
+        'text': '', // Will be populated by reading the original message
+        'senderUid': '', // Will be populated by reading the original message
+      },
+    });
   }
 
   Future<List<AppUser>> searchUsers(String term) async {

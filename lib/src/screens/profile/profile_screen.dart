@@ -1,7 +1,8 @@
-import 'dart:io';
+// import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -34,13 +35,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
     setState(() => _saving = true);
     try {
       final user = FirebaseAuth.instance.currentUser!;
-      final storageRef = FirebaseStorage.instance.ref('profiles/${user.uid}/avatar.jpg');
+      final storageRef = FirebaseStorage.instance.ref().child('profiles').child(user.uid).child('avatar.jpg');
       final bytes = await image.readAsBytes();
-      await storageRef.putData(bytes, SettableMetadata(contentType: 'image/jpeg'));
-      final url = await storageRef.getDownloadURL();
+      final task = await storageRef.putData(bytes, SettableMetadata(contentType: 'image/jpeg'));
+      final url = await task.ref.getDownloadURL();
       await FirebaseFirestore.instance.collection('users').doc(user.uid).update({'photoURL': url});
     } catch (e) {
-      setState(() => _error = e.toString());
+      setState(() => _error = 'Failed to upload image: $e');
     } finally {
       setState(() => _saving = false);
     }
@@ -60,6 +61,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   Future<void> _changeEmail() async {
     final controller = TextEditingController();
+    if (!mounted) return;
     final email = await showDialog<String>(
       context: context,
       builder: (_) => AlertDialog(
@@ -87,6 +89,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final controller = TextEditingController();
     final codeController = TextEditingController();
     String? verificationId;
+    if (!mounted) return;
     final phone = await showDialog<String>(
       context: context,
       builder: (_) => AlertDialog(
@@ -110,6 +113,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
     if (phone == null || verificationId == null) return;
 
+    if (!mounted) return;
     final code = await showDialog<String>(
       context: context,
       builder: (_) => AlertDialog(
