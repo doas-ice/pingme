@@ -50,8 +50,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final text = _messageController.text.trim();
     if (text.isEmpty) return;
     final user = context.read<AuthService>().currentUser!;
-    
-    // Upsert chat metadata so it appears in chat list
+
     await _chatDoc.set({
       'participantIds': [user.uid, widget.args.peerUid],
       'peerNames': {
@@ -70,7 +69,6 @@ class _ChatScreenState extends State<ChatScreen> {
       'sentAt': FieldValue.serverTimestamp(),
     };
 
-    // Add reply data if replying
     if (_replyToMessageId != null) {
       messageData['replyTo'] = {
         'messageId': _replyToMessageId,
@@ -127,41 +125,6 @@ class _ChatScreenState extends State<ChatScreen> {
       appBar: AppBar(title: Text(widget.args.peerName)),
       body: Column(
         children: [
-          // Reply preview
-          if (_replyToMessageId != null)
-            Container(
-              padding: const EdgeInsets.all(8),
-              color: Colors.grey.shade200,
-              child: Row(
-                children: [
-                  const Icon(Icons.reply, size: 16),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _replyToSenderUid == context.read<AuthService>().currentUser!.uid ? 'You' : widget.args.peerName,
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
-                        ),
-                        Text(
-                          _replyToText ?? '',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close, size: 16),
-                    onPressed: _clearReply,
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(),
-                  ),
-                ],
-              ),
-            ),
           Expanded(
             child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
               stream: _messages.orderBy('sentAt', descending: true).limit(50).snapshots(),
@@ -178,9 +141,21 @@ class _ChatScreenState extends State<ChatScreen> {
                     final d = docs[i].data();
                     final isMe = d['senderUid'] == currentUid;
                     final replyTo = d['replyTo'] as Map<String, dynamic>?;
-                    
+
+                    String? replyBlockSenderName;
+                    String? replyBlockText;
+                    if (replyTo != null) {
+                      final senderUid = replyTo['senderUid'] as String?;
+                      replyBlockSenderName = senderUid == currentUid ? 'You' : widget.args.peerName;
+                      replyBlockText = (replyTo['text'] as String?) ?? '';
+                    }
+
                     return GestureDetector(
-                      onLongPress: () => _showReactionDialog(docs[i].id),
+                      onLongPress: () => _showMessageActions(
+                        docs[i].id,
+                        d['text'] as String? ?? '',
+                        d['senderUid'] as String? ?? '',
+                      ),
                       child: Align(
                         alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
                         child: Container(
@@ -193,24 +168,51 @@ class _ChatScreenState extends State<ChatScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              // Reply preview
-                              if (replyTo != null)
+                              if (replyBlockText != null && replyBlockText.isNotEmpty)
                                 Container(
-                                  padding: const EdgeInsets.all(4),
-                                  margin: const EdgeInsets.only(bottom: 4),
+                                  margin: const EdgeInsets.only(bottom: 6),
+                                  padding: const EdgeInsets.all(8),
                                   decoration: BoxDecoration(
-                                    color: Colors.black12,
-                                    borderRadius: BorderRadius.circular(4),
+                                    color: isMe ? Colors.blue.shade50 : Colors.grey.shade200,
+                                    borderRadius: BorderRadius.circular(8),
                                   ),
-                                  child: Text(
-                                    replyTo['text'] ?? '',
-                                    style: const TextStyle(fontSize: 12, fontStyle: FontStyle.italic),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
+                                  child: Row(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Container(
+                                        width: 3,
+                                        height: 28,
+                                        decoration: BoxDecoration(
+                                          color: isMe ? Colors.blue : Colors.grey,
+                                          borderRadius: BorderRadius.circular(2),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              replyBlockSenderName ?? '',
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.w600,
+                                                fontSize: 12,
+                                                color: Colors.grey.shade700,
+                                              ),
+                                            ),
+                                            Text(
+                                              replyBlockText,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(fontSize: 12, fontStyle: FontStyle.italic),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               Text(d['text'] ?? ''),
-                              // Reactions
                               StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                                 stream: _messages.doc(docs[i].id).collection('reactions').snapshots(),
                                 builder: (context, reactionSnapshot) {
@@ -258,21 +260,60 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
           ),
           SafeArea(
-            child: Row(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: TextField(
-                      controller: _messageController,
-                      decoration: const InputDecoration(hintText: 'Type a message'),
-                      onSubmitted: (_) => _send(),
+                if (_replyToMessageId != null)
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    color: Colors.grey.shade200,
+                    child: Row(
+                      children: [
+                        const Icon(Icons.reply, size: 16),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _replyToSenderUid == context.read<AuthService>().currentUser!.uid ? 'You' : widget.args.peerName,
+                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                              ),
+                              Text(
+                                _replyToText ?? '',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.close, size: 16),
+                          onPressed: _clearReply,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(),
+                        ),
+                      ],
                     ),
                   ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.send),
-                  onPressed: _send,
+                Row(
+                  children: [
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: TextField(
+                          controller: _messageController,
+                          decoration: const InputDecoration(hintText: 'Type a message'),
+                          onSubmitted: (_) => _send(),
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.send),
+                      onPressed: _send,
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -282,37 +323,42 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  void _showReactionDialog(String messageId) {
+  void _showMessageActions(String messageId, String text, String senderUid) {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('React to message'),
-        content: Wrap(
-          spacing: 8,
-          children: ['👍', '❤️', '😂', '😮', '😢', '😡'].map((emoji) {
-            return InkWell(
-              onTap: () {
-                Navigator.pop(context);
-                _addReaction(messageId, emoji);
-              },
-              child: Padding(
-                padding: const EdgeInsets.all(8),
-                child: Text(emoji, style: const TextStyle(fontSize: 24)),
+        title: const Text('Message'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Wrap(
+              spacing: 8,
+              children: ['👍', '❤️', '😂', '😮', '😢', '😡'].map((emoji) {
+                return InkWell(
+                  onTap: () {
+                    Navigator.pop(context);
+                    _addReaction(messageId, emoji);
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: Text(emoji, style: const TextStyle(fontSize: 24)),
+                  ),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: () {
+                  Navigator.pop(context);
+                  _setReply(messageId, text, senderUid);
+                },
+                child: const Text('Reply'),
               ),
-            );
-          }).toList(),
+            )
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              Navigator.pop(context);
-              // Find the message and set reply
-              final docs = _messages.orderBy('sentAt', descending: true).limit(50).snapshots();
-              // This is simplified - in a real app you'd want to find the specific message
-            },
-            child: const Text('Reply'),
-          ),
-        ],
       ),
     );
   }

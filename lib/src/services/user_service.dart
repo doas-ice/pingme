@@ -89,6 +89,7 @@ class UserService {
   // Message reactions
   Future<void> addReaction({required String chatId, required String messageId, required String uid, required String emoji}) async {
     await _db.collection('chats').doc(chatId).collection('messages').doc(messageId).collection('reactions').doc(uid).set({
+      'uid': uid,
       'emoji': emoji,
       'timestamp': FieldValue.serverTimestamp(),
     });
